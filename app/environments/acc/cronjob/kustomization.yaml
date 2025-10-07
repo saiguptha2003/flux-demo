@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../../base/cronjob
+namespace: acc-cronjob
+images:
+- name: cronJob
+  newName: ghcr.io/cm-saas/cronjob
+  newTag: 1.66.0
+labels:
+- includeSelectors: true
+  pairs:
+    environment: acc
+patches:
+- patch: |-
+    - op: replace
+      path: /spec/schedule
+      value: "30 23 * * *"
+  target:
+    kind: CronJob
+    name: cronJob

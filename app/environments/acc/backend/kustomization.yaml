@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+  # - ../_common-patches
+  # - service.yaml
+resources:
+- ../../../base/backend
+namespace: acc-backend
+images:
+- name: backend
+  newName: ghcr.io/cm-saas/backend
+  newTag: 1.66.0

@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cronJob
+  labels:
+    app: cronJob
+spec:
+  schedule: "*/30 * * * *"  
+  concurrencyPolicy: Forbid  
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: cronJob
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: workload
+          containers:
+          - name: cronJob
+            image: cronJob
+            imagePullPolicy: Always
+            resources:
+              requests:
+                memory: "500Mi"
+                cpu: "500m"
+              limits:
+                memory: "1Gi"
+                cpu: "1000m"

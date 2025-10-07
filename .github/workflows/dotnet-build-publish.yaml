@@ -1,0 +1,102 @@
+name: dotnet-build-test
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: 'Repository name'
+        required: true
+        type: string
+      app-name:
+        description: 'The list of application/project names to build and publish, separated by commas'
+        required: true
+        type: string
+        default: ""
+      dotnet-version:
+        description: 'The .NET SDK version to use'
+        required: false
+        type: string
+        default: "8.0"
+      nuget-source-url:
+        description: 'The NuGet source URL to add (if any)'
+        required: false
+        type: string
+        default: https://proget2.sharedservices.cmgroep.local/nuget/CMFeed/
+
+jobs:
+  build-and-publish:
+    name: Build and Test
+    runs-on: self-hosted-ubuntu-latest
+    container:
+      image: proget2.sharedservices.cmgroep.local/dockerfeed/trusted/dotnet/sdk:${{ inputs.dotnet-version }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET Environment
+        shell: bash
+        run: |
+          # Function to find dotnet executable
+          find_dotnet() {
+            dotnet_path=$(which dotnet 2>/dev/null)
+            if [ -z "$dotnet_path" ]; then
+              for path in /usr/bin/dotnet /usr/local/bin/dotnet /opt/dotnet/dotnet /app/dotnet; do
+                if [ -f "$path" ]; then
+                  dotnet_path="$path"
+                  break
+                fi
+              done
+            fi
+            echo "$dotnet_path"
+          }
+          
+          DOTNET_PATH=$(find_dotnet)
+          if [ -z "$DOTNET_PATH" ]; then
+            echo "Error: dotnet command not found"
+            exit 1
+          fi
+          
+          echo "DOTNET_PATH=$DOTNET_PATH" >> $GITHUB_ENV
+          echo "PATH=$HOME/.dotnet/tools:$PATH" >> $GITHUB_ENV
+
+      - name: Add NuGet Source
+        if: ${{ inputs.nuget-source-url != '' }}
+        shell: bash
+        run: $DOTNET_PATH nuget add source ${{ inputs.nuget-source-url }}
+
+      - name: Build .NET Project
+        shell: bash
+        run: |
+          # Find solution file
+          SOLUTION_FILE=$(find . -name "*.sln" | head -n1)
+          if [ -z "$SOLUTION_FILE" ]; then
+            echo "No solution file found"
+            exit 1
+          fi
+          echo "Building solution: $SOLUTION_FILE"
+          $DOTNET_PATH build "$SOLUTION_FILE" --configuration Release
+
+      - name: Publish All Applications
+        shell: bash
+        run: |
+          # Create a publish directory structure for all apps
+          mkdir -p ./publish
+          
+          # Split app-name input by comma and publish each app
+          IFS=',' read -ra APP_NAMES <<< "${{ inputs.app-name }}"
+          
+          for APP_NAME in "${APP_NAMES[@]}"; do
+            APP_NAME=$(echo "$APP_NAME" | xargs)
+            echo "Publishing $APP_NAME..."
+            $DOTNET_PATH publish "$APP_NAME" --configuration Release --output "./publish/$APP_NAME"
+          done
+
+      # Upload artifacts to share between jobs
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-build-artifacts
+          path: ./publish
+          retention-days: 1

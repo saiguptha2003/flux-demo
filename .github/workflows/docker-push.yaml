@@ -1,0 +1,68 @@
+name: docker-build-push
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: 'Repository name'
+        required: true
+        type: string
+      dockerfile:
+        description: 'Dockerfile path'
+        required: false
+        type: string
+        default: "dotnet.Dockerfile"
+      app-name:
+        description: 'The application/project name used for build and as entry point'
+        required: true
+        type: string
+      image-name:
+        description: 'The name of the Docker image to build and push'
+        required: true
+        type: string
+      version:
+        description: 'The version tag to use for the image'
+        required: true
+        type: string
+      environment:
+        description: 'The environment to which the jobs will be referred'
+        type: string
+        required: true
+        default: "ci"
+
+jobs:
+  docker-push:
+    environment: ${{ inputs.environment }}
+    runs-on: self-hosted-ubuntu-latest
+    container:
+      image: proget2.sharedservices.cmgroep.local/dockerfeed/trusted/github-kaniko:latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download Build Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dotnet-build-artifacts
+          path: ./publish
+
+      - name: Setup Container Registry Authentication
+        run: |
+          mkdir -p /kaniko/.docker
+          echo '{"auths":{"${{ secrets.REGISTRY_LOGIN_SERVER }}":{"username":"${{ secrets.REGISTRY_USERNAME }}","password":"${{ secrets.REGISTRY_PASSWORD }}"}}}' > /kaniko/.docker/config.json
+
+      - name: Push Docker Image to Azure Container Registry
+        id: kaniko-build
+        run: >
+          /kaniko/executor 
+          --context=. 
+          --dockerfile=${{ inputs.dockerfile }} 
+          --build-arg BUILD_DIR=publish 
+          --build-arg APP_NAME=${{ inputs.app-name }}
+          --destination=${{ secrets.REGISTRY_LOGIN_SERVER }}/${{ inputs.image-name }}:${{ inputs.version }}
+          --ignore-path=/var/mail 
+          --ignore-path=/var/spool/mail
+
+      - name: Print Image Information
+        run: |
+          echo "::notice::Docker image successfully pushed: ${{ secrets.REGISTRY_LOGIN_SERVER }}/${{ inputs.image-name }}:${{ inputs.version }}"

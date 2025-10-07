@@ -1,0 +1,80 @@
+name: Main CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [ opened, synchronize ]
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+jobs:
+  # Single build job for all applications
+  build-and-publish:
+    uses: ./.github/workflows/dotnet-build-publish.yaml
+    with:
+      repository: ${{ github.repository }}
+      app-name: CM.MSC.QualityAssurance.Web, CM.MSC.QualityAssurance.AnalysisService, CM.MSC.QualityAssurance.SyncService
+    secrets: inherit
+
+  # Generate a single version for all builds
+  generate-version:
+    needs: [build-and-publish]
+    uses: ./.github/workflows/version-generator.yaml
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    with:
+      app-name: CM.MSC.QualityAssurance.Web
+    secrets: inherit
+
+  # Parallel Docker builds using the same version and shared build artifacts
+  push-web:
+    needs: [generate-version, build-and-publish]
+    uses: ./.github/workflows/docker-push.yaml
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    with:
+      repository: ${{ github.repository }}
+      dockerfile: .github/docker/dotnet.Dockerfile
+      app-name: CM.MSC.QualityAssurance.Web
+      image-name: mscqa-backend-app
+      version: ${{ needs.generate-version.outputs.version }}
+      environment: ci
+    secrets: inherit
+
+  push-analysis-job:
+    needs: [generate-version, build-and-publish]
+    uses: ./.github/workflows/docker-push.yaml
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    with:
+      repository: ${{ github.repository }}
+      dockerfile: .github/docker/dotnet.Dockerfile
+      app-name: CM.MSC.QualityAssurance.AnalysisService
+      image-name: mscqa-conversation-analysis-job
+      version: ${{ needs.generate-version.outputs.version }}
+      environment: ci
+    secrets: inherit
+
+  push-sync-job:
+    needs: [generate-version, build-and-publish]
+    uses: ./.github/workflows/docker-push.yaml
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    with:
+      repository: ${{ github.repository }}
+      dockerfile: .github/docker/dotnet.Dockerfile
+      app-name: CM.MSC.QualityAssurance.SyncService
+      image-name: mscqa-conversation-sync-job
+      version: ${{ needs.generate-version.outputs.version }}
+      environment: ci
+    secrets: inherit
+
+  deploy-to-acc:
+    needs: [generate-version, push-web, push-analysis-job, push-sync-job]
+    uses: ./.github/workflows/deploy-to-acc.yaml
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    with:
+      images: mscqa-backend-app, mscqa-conversation-analysis-job, mscqa-conversation-sync-job
+      deployment-target-repo: cmcom-engage/service-msc-deployment-azure
+      deployment-event-type: update-image-tag
+      version: ${{ needs.generate-version.outputs.version }}
+    secrets: inherit
